@@ -50,6 +50,27 @@ def test_own_poll_vote_uses_the_session_identity(tmp_path: Path):
     assert events.poll_voters("poll1")[0].voter_id == "me@lid"
 
 
+def test_failed_poll_vote_still_records_the_voter(tmp_path: Path):
+    client, events = setup(tmp_path)
+    response = client.post(
+        "/webhook",
+        json={
+            "event": "poll.vote.failed",
+            "me": {"id": "me@lid"},
+            "payload": {
+                "poll": {"id": "poll1"},
+                "vote": {
+                    "from": "alice@lid",
+                    "selectedOptions": [],
+                    "timestamp": 1,
+                },
+            },
+        },
+    )
+    assert response.json() == {"ok": True}
+    assert [vote.voter_id for vote in events.raw_poll_voters("poll1")] == ["alice@lid"]
+
+
 def test_reaction_events_are_upserted_and_cleared(tmp_path: Path):
     client, events = setup(tmp_path)
     common = {

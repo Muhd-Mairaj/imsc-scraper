@@ -111,14 +111,15 @@ The state is written atomically with mode `0600`.
 
 ## Ingester
 
-WAHA sends `message`, `message.any`, `poll.vote`, and `message.reaction`
-webhooks to `http://imsc-ingest:8000/webhook`. Each relevant event is upserted
+WAHA sends `message`, `message.any`, `poll.vote`, `poll.vote.failed`, and
+`message.reaction` webhooks to `http://imsc-ingest:8000/webhook`. Each relevant event is upserted
 into `data/waha-events.sqlite3`:
 
 - `poll_votes(poll_id, voter_id, selected_options, timestamp_ms)` — decrypted
   `poll.vote` events.
 - `poll_votes_raw(poll_id, voter_id, timestamp_ms)` — voters recovered from raw
-  `pollUpdateMessage` message events when WAHA does not emit `poll.vote`.
+  `pollUpdateMessage` message events or from `poll.vote.failed`; the voter
+  identity is available even when the selection cannot be decrypted.
 - `reactions(message_id, reactor_id, emoji, timestamp_ms)`
 
 A voter changing or clearing a vote replaces/removes the row. Duplicate webhook

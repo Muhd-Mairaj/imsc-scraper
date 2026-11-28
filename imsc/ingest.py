@@ -103,6 +103,14 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
                         selected if isinstance(selected, list) else [],
                         vote.get("timestamp"),
                     )
+        elif event == "poll.vote.failed":
+            vote = payload.get("vote")
+            poll = payload.get("poll")
+            if isinstance(vote, dict) and isinstance(poll, dict):
+                poll_id = poll.get("id")
+                voter = _voter_id(payload, vote, me_id)
+                if isinstance(poll_id, str) and voter:
+                    store.upsert_raw_poll_vote(poll_id, voter, vote.get("timestamp"))
         elif event == "message.reaction":
             reaction = payload.get("reaction")
             if isinstance(reaction, dict):
