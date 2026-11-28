@@ -309,3 +309,67 @@ def test_gows_source_web_msg_reactions_are_read(tmp_path: Path):
 
     assert result.items[0].activity == 1
     assert result.items[0].participant_displays == ("@bob",)
+
+
+def test_a_live_poll_without_votes_or_source_fails_closed(tmp_path: Path):
+    live_poll = WahaMessage(
+        {
+            "id": "poll1",
+            "timestamp": START_S + 7200,
+            "from": "g@g.us",
+            "fromMe": False,
+            "_data": {"Message": {"pollCreationMessageV2": {"name": "Checkin"}}},
+        }
+    )
+    waha = FakeWaha(
+        [marker(START_S + 3600), live_poll],
+        before=oldest_before_window(),
+    )
+
+    with pytest.raises(CollectionError, match="poll voter data is unavailable"):
+        collect_engagement(waha, config(), store(tmp_path), WINDOW, "me@lid")
+
+
+def test_a_live_poll_without_source_is_only_a_warning_when_lenient(tmp_path: Path):
+    live_poll = WahaMessage(
+        {
+            "id": "poll1",
+            "timestamp": START_S + 7200,
+            "from": "g@g.us",
+            "fromMe": False,
+            "_data": {"Message": {"pollCreationMessageV2": {"name": "Checkin"}}},
+        }
+    )
+    waha = FakeWaha(
+        [marker(START_S + 3600), live_poll],
+        before=oldest_before_window(),
+    )
+
+    result = collect_engagement(waha, config(), store(tmp_path), WINDOW, "me@lid", strict=False)
+
+    assert len(result.items) == 1
+    assert any("poll voter data is unavailable" in warning for warning in result.warnings)
+
+
+def test_an_explicit_empty_poll_source_is_a_known_zero(tmp_path: Path):
+    zero_poll = WahaMessage(
+        {
+            "id": "poll1",
+            "timestamp": START_S + 7200,
+            "from": "g@g.us",
+            "fromMe": False,
+            "_data": {
+                "Message": {"pollCreationMessageV2": {"name": "Checkin"}},
+                "SourceWebMsg": {"key": {}, "pollUpdates": []},
+            },
+        }
+    )
+    waha = FakeWaha(
+        [marker(START_S + 3600), zero_poll],
+        before=oldest_before_window(),
+    )
+
+    result = collect_engagement(waha, config(), store(tmp_path), WINDOW, "me@lid")
+
+    assert result.items[0].participant_displays == ()
+    assert result.warnings == ()

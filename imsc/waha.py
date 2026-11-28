@@ -129,12 +129,22 @@ class WahaMessage:
         return kind in ("REVOKE", 0, "0")
 
     @property
+    def source_web_msg(self) -> JSON | None:
+        data = self.raw.get("_data")
+        if not isinstance(data, dict):
+            return None
+        source = data.get("SourceWebMsg")
+        if isinstance(source, dict) and source:
+            return source
+        return None
+
+    @property
     def reactions(self) -> tuple[JSON, ...]:
         data = self.raw.get("_data")
         if not isinstance(data, dict):
             return ()
         items: list[JSON] = []
-        source = data.get("SourceWebMsg")
+        source = self.source_web_msg
         for container in (data, source):
             if not isinstance(container, dict):
                 continue
@@ -150,7 +160,7 @@ class WahaMessage:
         if not isinstance(data, dict):
             return ()
         items: list[JSON] = []
-        source = data.get("SourceWebMsg")
+        source = self.source_web_msg
         for container in (data, source):
             if not isinstance(container, dict):
                 continue

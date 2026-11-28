@@ -232,7 +232,12 @@ def run_scheduled_report(
         def collect(window: WeeklyWindow):
             _ensure_ingester()
             return collect_engagement(
-                waha, config, store, window, me_lid or me_chat_id, strict=True
+                waha,
+                config,
+                store,
+                window,
+                me_lid or me_chat_id,
+                strict=not dry_run,
             )
 
         def send(chat_id: str, content: str) -> None:

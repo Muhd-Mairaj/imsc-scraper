@@ -296,6 +296,15 @@ def collect_engagement(
                     raise CollectionError(message)
                 warnings.append(message)
                 continue
+            if not captured and following.source_web_msg is None:
+                message = (
+                    f"{item_date}: poll voter data is unavailable (no live votes "
+                    "and no stored poll updates); refusing to send an incomplete "
+                    "report."
+                )
+                if strict:
+                    raise CollectionError(message)
+                warnings.append(message)
             missing_from_ingester = stored_voters - live_voters
             if missing_from_ingester:
                 warnings.append(
