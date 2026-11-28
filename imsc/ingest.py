@@ -28,6 +28,46 @@ def _reactor_id(payload: dict[str, Any], me_id: str | None) -> str | None:
         value = payload.get(key)
         if isinstance(value, str) and value:
             return value
+    data = payload.get("_data")
+    if isinstance(data, dict):
+        info = data.get("Info")
+        if isinstance(info, dict):
+            sender = info.get("Sender")
+            if isinstance(sender, str) and sender:
+                return sender
+            if isinstance(sender, dict):
+                for key in ("ID", "id"):
+                    value = sender.get(key)
+                    if isinstance(value, str) and value:
+                        return value
+    return None
+
+
+def _poll_update(payload: dict[str, Any]) -> dict[str, Any] | None:
+    data = payload.get("_data")
+    containers: list[Any] = [data]
+    if isinstance(data, dict) and isinstance(data.get("SourceWebMsg"), dict):
+        containers.append(data["SourceWebMsg"])
+    for container in containers:
+        if not isinstance(container, dict):
+            continue
+        message = container.get("Message") or container.get("message")
+        if isinstance(message, dict):
+            update = message.get("pollUpdateMessage")
+            if isinstance(update, dict):
+                return update
+    update = payload.get("pollUpdateMessage")
+    return update if isinstance(update, dict) else None
+
+
+def _poll_id(update: dict[str, Any]) -> str | None:
+    key = update.get("pollCreationMessageKey")
+    if not isinstance(key, dict):
+        return None
+    for name in ("id", "ID"):
+        value = key.get(name)
+        if isinstance(value, str) and value:
+            return value
     return None
 
 
@@ -76,6 +116,13 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
                         emoji if isinstance(emoji, str) else "",
                         payload.get("timestamp"),
                     )
+        elif event in ("message", "message.any"):
+            update = _poll_update(payload)
+            if update is not None:
+                poll_id = _poll_id(update)
+                voter = _reactor_id(payload, me_id)
+                if poll_id and voter:
+                    store.upsert_raw_poll_vote(poll_id, voter, payload.get("timestamp"))
         return {"ok": True}
 
     return app

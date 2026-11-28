@@ -10,9 +10,9 @@ recipient.
 ## How it works
 
 - **WAHA GOWS** holds the linked WhatsApp session and message store.
-- **imsc-ingest** receives `poll.vote` and `message.reaction` webhooks and
-  writes them to SQLite. WhatsApp only exposes poll voters as live events, so
-  this service must stay running.
+- **imsc-ingest** receives `message` (raw poll updates), `poll.vote`, and
+  `message.reaction` webhooks and writes them to SQLite. WhatsApp only exposes
+  poll voters as live events, so this service must stay running.
 - **imsc** reads the report window from WAHA's store, joins it with the event
   database, renders the report, sends it, and waits for a delivery ack.
 

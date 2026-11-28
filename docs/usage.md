@@ -69,6 +69,9 @@ The run refuses to send and alerts the operator when:
   ingester has no decrypted votes for that poll (usually because
   `imsc-ingest` was down).
 - A poll has more distinct encrypted voters than the ingester captured.
+- A poll has no live votes, no raw poll-update events, and no stored poll updates
+  to prove what its voters were. The report refuses rather than rendering an
+  empty poll.
 
 `imsc verify` is deliberately lenient: it warns about incomplete history but
 still writes the local summary.
@@ -108,11 +111,14 @@ The state is written atomically with mode `0600`.
 
 ## Ingester
 
-WAHA sends `poll.vote` and `message.reaction` webhooks to
-`http://imsc-ingest:8000/webhook`. Each event is upserted into
-`data/waha-events.sqlite3`:
+WAHA sends `message`, `message.any`, `poll.vote`, and `message.reaction`
+webhooks to `http://imsc-ingest:8000/webhook`. Each relevant event is upserted
+into `data/waha-events.sqlite3`:
 
-- `poll_votes(poll_id, voter_id, selected_options, timestamp_ms)`
+- `poll_votes(poll_id, voter_id, selected_options, timestamp_ms)` — decrypted
+  `poll.vote` events.
+- `poll_votes_raw(poll_id, voter_id, timestamp_ms)` — voters recovered from raw
+  `pollUpdateMessage` message events when WAHA does not emit `poll.vote`.
 - `reactions(message_id, reactor_id, emoji, timestamp_ms)`
 
 A voter changing or clearing a vote replaces/removes the row. Duplicate webhook

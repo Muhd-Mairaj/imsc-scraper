@@ -40,8 +40,20 @@ def test_reactions_are_upserted_and_cleared(tmp_path: Path):
     assert events.reaction_senders("post1") == []
 
 
-def test_counts_report_both_tables(tmp_path: Path):
+def test_counts_report_all_tables(tmp_path: Path):
     events = store(tmp_path)
     events.upsert_poll_vote("poll1", "alice@lid", ["Yes"], 1)
+    events.upsert_raw_poll_vote("poll1", "carol@lid", 1)
     events.upsert_reaction("post1", "bob@lid", "👍", 1)
-    assert events.counts() == {"poll_votes": 1, "reactions": 1}
+    assert events.counts() == {
+        "poll_votes": 1,
+        "raw_poll_votes": 1,
+        "reactions": 1,
+    }
+
+
+def test_raw_poll_votes_are_upserted(tmp_path: Path):
+    events = store(tmp_path)
+    events.upsert_raw_poll_vote("poll1", "carol@lid", 1)
+    events.upsert_raw_poll_vote("poll1", "carol@lid", 2)
+    assert [vote.voter_id for vote in events.raw_poll_voters("poll1")] == ["carol@lid"]

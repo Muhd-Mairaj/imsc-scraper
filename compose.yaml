@@ -12,7 +12,7 @@ services:
       WHATSAPP_SWAGGER_PASSWORD: ${WHATSAPP_SWAGGER_PASSWORD:?set WHATSAPP_SWAGGER_PASSWORD in .env}
       # The ingester is the only consumer; the report reads WAHA's store.
       WHATSAPP_HOOK_URL: http://imsc-ingest:8000/webhook
-      WHATSAPP_HOOK_EVENTS: poll.vote,message.reaction
+      WHATSAPP_HOOK_EVENTS: message,message.any,poll.vote,message.reaction
       WAHA_PRINT_QR: "True"
       TZ: Asia/Kuala_Lumpur
       # Keep the initial sync small; these flags are applied when the device

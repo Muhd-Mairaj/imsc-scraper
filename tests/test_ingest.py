@@ -75,10 +75,37 @@ def test_health_reports_store_counts(tmp_path: Path):
     body = client.get("/health").json()
     assert body["status"] == "ok"
     assert body["poll_votes"] == 1
+    assert body["raw_poll_votes"] == 0
+
+
+def test_raw_message_poll_update_records_the_voter(tmp_path: Path):
+    client, events = setup(tmp_path)
+    response = client.post(
+        "/webhook",
+        json={
+            "event": "message",
+            "me": {"id": "me@lid"},
+            "payload": {
+                "id": "vote1",
+                "from": "g@g.us",
+                "participant": "alice@lid",
+                "timestamp": 1,
+                "_data": {
+                    "Message": {"pollUpdateMessage": {"pollCreationMessageKey": {"ID": "poll1"}}}
+                },
+            },
+        },
+    )
+    assert response.json() == {"ok": True}
+    assert [vote.voter_id for vote in events.raw_poll_voters("poll1")] == ["alice@lid"]
 
 
 def test_malformed_events_are_acknowledged_and_ignored(tmp_path: Path):
     client, events = setup(tmp_path)
     response = client.post("/webhook", json={"event": "poll.vote", "payload": {}})
     assert response.json() == {"ok": True}
-    assert events.counts() == {"poll_votes": 0, "reactions": 0}
+    assert events.counts() == {
+        "poll_votes": 0,
+        "raw_poll_votes": 0,
+        "reactions": 0,
+    }

@@ -82,6 +82,17 @@ class EventStore:
                 )
                 """
             )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS poll_votes_raw (
+                    poll_id TEXT NOT NULL,
+                    voter_id TEXT NOT NULL,
+                    timestamp_ms INTEGER,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (poll_id, voter_id)
+                )
+                """
+            )
             connection.commit()
 
     def upsert_poll_vote(
@@ -172,6 +183,44 @@ class EventStore:
                 )
             connection.commit()
 
+    def upsert_raw_poll_vote(self, poll_id: str, voter_id: str, timestamp: object) -> None:
+        if not poll_id or not voter_id:
+            return
+        with self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO poll_votes_raw
+                    (poll_id, voter_id, timestamp_ms, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(poll_id, voter_id) DO UPDATE SET
+                    timestamp_ms = excluded.timestamp_ms,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    poll_id,
+                    voter_id,
+                    _timestamp_ms(timestamp),
+                    datetime.now(UTC).isoformat(timespec="milliseconds"),
+                ),
+            )
+            connection.commit()
+
+    def raw_poll_voters(self, poll_id: str) -> list[PollVoter]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT voter_id, timestamp_ms FROM poll_votes_raw "
+                "WHERE poll_id = ? ORDER BY voter_id",
+                (poll_id,),
+            ).fetchall()
+        return [
+            PollVoter(
+                voter_id=row["voter_id"],
+                selected_options=(),
+                timestamp_ms=row["timestamp_ms"],
+            )
+            for row in rows
+        ]
+
     def reaction_senders(self, message_id: str) -> list[ReactionSender]:
         with self._connect() as connection:
             rows = connection.execute(
@@ -192,4 +241,9 @@ class EventStore:
         with self._connect() as connection:
             poll_votes = connection.execute("SELECT COUNT(*) FROM poll_votes").fetchone()[0]
             reactions = connection.execute("SELECT COUNT(*) FROM reactions").fetchone()[0]
-        return {"poll_votes": int(poll_votes), "reactions": int(reactions)}
+            raw = connection.execute("SELECT COUNT(*) FROM poll_votes_raw").fetchone()[0]
+        return {
+            "poll_votes": int(poll_votes),
+            "raw_poll_votes": int(raw),
+            "reactions": int(reactions),
+        }

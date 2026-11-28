@@ -283,7 +283,10 @@ def collect_engagement(
             poll_id = following.id
             votes = store.poll_voters(poll_id) if poll_id else []
             updates = following.poll_updates
-            live_voters = {vote.voter_id for vote in votes}
+            raw_voters = (
+                {vote.voter_id for vote in store.raw_poll_voters(poll_id)} if poll_id else set()
+            )
+            live_voters = {vote.voter_id for vote in votes} | raw_voters
             stored_voters = poll_update_voters(updates, me_id)
             captured = list(dict.fromkeys([*live_voters, *stored_voters]))
             if updates and not captured:
