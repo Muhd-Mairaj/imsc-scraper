@@ -60,9 +60,9 @@ _~ Mairaj's Bot_
   resolved phone number.
 
 Operator diagnostics — history provenance, unresolved participants, and
-revoked-post replacements — are shown by `--dry-run` and `imsc verify`, and
+revoked-post replacements — are sent to the linked account’s self chat and
 written to the log. They are **not** included in the report sent to the
-recipient.
+recipient. `--dry-run` and `imsc verify` show them locally.
 
 ## Fail-closed rules
 

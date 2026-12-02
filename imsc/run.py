@@ -19,7 +19,7 @@ from .state import (
     should_send_report,
 )
 from .utils import error_message
-from .weekly import render_failure_alert, render_weekly_report
+from .weekly import render_diagnostics, render_failure_alert, render_weekly_report
 
 
 @dataclass(frozen=True)
@@ -143,6 +143,18 @@ def _run_report(dependencies: ReportDependencies, plan: ReportPlan) -> WeeklyOut
                 dependencies.log(
                     "The empty-period notice could not be sent to you: "
                     f"{error_message(notice_error)}"
+                )
+
+        if collected.warnings and dependencies.self_chat_id is not None:
+            try:
+                dependencies.send_message(
+                    dependencies.self_chat_id,
+                    render_diagnostics(window, collected.warnings),
+                )
+            except Exception as diagnostics_error:
+                dependencies.log(
+                    "The diagnostics message could not be sent to you: "
+                    f"{error_message(diagnostics_error)}"
                 )
 
         return WeeklyOutcome("sent", empty_week)

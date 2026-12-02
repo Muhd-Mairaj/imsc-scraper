@@ -26,3 +26,8 @@ def render_weekly_report(window: WeeklyWindow, body: str) -> str:
 
 def render_failure_alert(window: WeeklyWindow, error_summary: str) -> str:
     return _envelope("Weekly report failed", window, error_summary.strip())
+
+
+def render_diagnostics(window: WeeklyWindow, warnings: list[str] | tuple[str, ...]) -> str:
+    body = "\n".join(f"- {warning}" for warning in warnings)
+    return _envelope("Report diagnostics", window, body)
