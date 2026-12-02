@@ -266,7 +266,7 @@ def collect_engagement(
         )
         if strict:
             raise CollectionError(message)
-        warnings.append("History may not reach the start of the current month.")
+        warnings.append("History starts after the report window; the report may be incomplete.")
 
     messages = waha.messages(chat_id, window.start_ms, window.end_ms)
     markers = discover_markers(messages, window.start_ms, window.end_ms)
@@ -311,8 +311,9 @@ def collect_engagement(
             missing_from_ingester = stored_voters - live_voters
             if missing_from_ingester:
                 warnings.append(
-                    f"{item_date}: {len(missing_from_ingester)} poll voter(s) "
-                    "came from stored poll updates, not the live ingester."
+                    f"{item_date}: {len(missing_from_ingester)} poll voters were "
+                    "recovered from WhatsApp history because no live poll events "
+                    "were recorded."
                 )
             activity = 2
             kind = "poll"
@@ -344,10 +345,14 @@ def collect_engagement(
             )
         )
         if unresolved:
+            noun = "poll voters" if kind == "poll" else "reaction senders"
             warnings.append(
-                f"{item_date}: {unresolved} {kind} participant identities are unavailable."
+                f"{item_date}: {unresolved} {noun} could not be matched to a "
+                "contact and were omitted."
             )
         if marker.recovered_after_revoked:
-            warnings.append(f"{item_date}: uses a same-day replacement after a revoked item.")
+            warnings.append(
+                f"{item_date}: the weekly post was revoked; the next same-day post was used."
+            )
 
     return CollectionResult(items=tuple(items), warnings=tuple(warnings))

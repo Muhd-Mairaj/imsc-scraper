@@ -59,6 +59,11 @@ _~ Mairaj's Bot_
 - `ignoredPhoneNumbers` in `data/config.json` removes admins from the tally by
   resolved phone number.
 
+Operator diagnostics — history provenance, unresolved participants, and
+revoked-post replacements — are shown by `--dry-run` and `imsc verify`, and
+written to the log. They are **not** included in the report sent to the
+recipient.
+
 ## Fail-closed rules
 
 The run refuses to send and alerts the operator when:

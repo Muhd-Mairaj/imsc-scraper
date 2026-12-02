@@ -102,7 +102,12 @@ def _run_report(dependencies: ReportDependencies, plan: ReportPlan) -> WeeklyOut
     try:
         dependencies.log("Collecting engagement from WhatsApp...")
         collected = dependencies.collect(window)
-        body = render_monthly_activity_summary(list(collected.items), list(collected.warnings))
+        for warning in collected.warnings:
+            dependencies.log(f"Warning: {warning}")
+        preview_body = render_monthly_activity_summary(
+            list(collected.items), list(collected.warnings)
+        )
+        body = render_monthly_activity_summary(list(collected.items), [])
         empty_week = len(collected.items) == 0
         dependencies.log(
             f"Collected {len(collected.items)} activity item(s); the period is "
@@ -114,7 +119,7 @@ def _run_report(dependencies: ReportDependencies, plan: ReportPlan) -> WeeklyOut
                 f"Dry run: not sending to {dependencies.recipient_chat_id} "
                 "and not updating the state file."
             )
-            dependencies.log(render_weekly_report(window, "" if empty_week else body))
+            dependencies.log(render_weekly_report(window, "" if empty_week else preview_body))
             return WeeklyOutcome("dry-run", empty_week)
 
         dependencies.log(

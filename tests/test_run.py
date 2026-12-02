@@ -113,6 +113,15 @@ def test_an_empty_week_notifies_both_the_recipient_and_the_operator():
     ]
 
 
+def test_warnings_are_logged_but_not_sent_to_the_recipient():
+    dependencies, sent, _, logs = harness(
+        collect=lambda _: Engagement((item(),), ("internal diagnostic",))
+    )
+    run_weekly_report(dependencies)
+    assert "internal diagnostic" not in sent[0][1]
+    assert any("internal diagnostic" in line for line in logs)
+
+
 def test_warnings_do_not_hide_an_empty_week_from_the_operator():
     dependencies, sent, _, _ = harness(
         collect=lambda _: Engagement(

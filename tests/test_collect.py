@@ -171,7 +171,7 @@ def test_a_revoked_follow_up_uses_a_same_day_replacement(tmp_path: Path):
 
     assert len(result.items) == 1
     assert result.items[0].timestamp_ms == (base + 7200) * 1000
-    assert any("same-day replacement" in warning for warning in result.warnings)
+    assert any("next same-day post" in warning for warning in result.warnings)
 
 
 def test_a_title_followed_by_another_title_has_no_marker():
@@ -200,7 +200,7 @@ def test_incomplete_history_is_a_warning_in_lenient_mode(tmp_path: Path):
 
     result = collect_engagement(waha, config(), store(tmp_path), WINDOW, "me@lid", strict=False)
 
-    assert any("History may not reach" in warning for warning in result.warnings)
+    assert any("History starts after the report window" in warning for warning in result.warnings)
 
 
 def test_stored_poll_updates_supply_voters_before_the_ingester_started(tmp_path: Path):
@@ -221,7 +221,7 @@ def test_stored_poll_updates_supply_voters_before_the_ingester_started(tmp_path:
     result = collect_engagement(waha, config(), store(tmp_path), WINDOW, "me@lid")
 
     assert result.items[0].participant_displays == ("@alice",)
-    assert any("stored poll updates" in warning for warning in result.warnings)
+    assert any("recovered from WhatsApp history" in warning for warning in result.warnings)
 
 
 def test_encrypted_poll_updates_without_voter_keys_fail_closed(tmp_path: Path):
