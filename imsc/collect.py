@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from .config import AppConfig
+from .contacts import ContactAliases, load_contact_aliases
 from .report import ActivityItem, format_activity_date
 from .schedule import WeeklyWindow
 from .store import EventStore
@@ -31,6 +32,7 @@ class Marker:
 class CollectionResult:
     items: tuple[ActivityItem, ...]
     warnings: tuple[str, ...]
+    notices: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -142,9 +144,16 @@ def _strip_device(jid: str) -> str:
     return f"{user.split(':')[0]}@{server}"
 
 
-def _identity_from_contact(contact: dict[str, Any] | None, pn: str | None) -> Identity:
+def _identity_from_contact(
+    contact: dict[str, Any] | None,
+    pn: str | None,
+    username: str | None = None,
+    *,
+    allow_contact_username: bool = True,
+) -> Identity:
     contact = contact or {}
-    username = contact.get("username")
+    if username is None and allow_contact_username:
+        username = contact.get("username")
     number = contact.get("number") or contact.get("phoneNumber") or contact.get("phone") or pn
     identifier = contact.get("id")
     if (
@@ -174,11 +183,20 @@ def _identity_from_contact(contact: dict[str, Any] | None, pn: str | None) -> Id
     return Identity(display=None, phone=phone)
 
 
+def _phone_jid(value: str | None) -> str | None:
+    if not value:
+        return None
+    return value.replace("@s.whatsapp.net", "@c.us")
+
+
 def resolve_identity(
     waha: WahaClient,
     sender_id: str | None,
     me_id: str | None,
     cache: dict[str, Identity],
+    group_phones: dict[str, str],
+    aliases: ContactAliases | None = None,
+    live_usernames: dict[str, str] | None = None,
 ) -> Identity | None:
     if not sender_id:
         return None
@@ -192,12 +210,30 @@ def resolve_identity(
     if cached is not None:
         return cached
 
-    pn: str | None = None
-    if jid.endswith("@lid"):
+    aliases = aliases or ContactAliases()
+    live_usernames = live_usernames or {}
+    lid_alias = aliases.for_lid(jid)
+    phone_alias = aliases.for_phone(jid if jid.endswith("@c.us") else None)
+
+    pn = _phone_jid(group_phones.get(jid)) or lid_alias.phone or phone_alias.phone
+    if pn is None and jid.endswith("@c.us"):
+        pn = jid
+    if pn is None and jid.endswith("@lid"):
         try:
-            pn = waha.phone_for_lid(jid)
+            pn = _phone_jid(waha.phone_for_lid(jid))
         except WahaError:
             pn = None
+
+    live_present = jid in live_usernames
+    if live_present:
+        username = live_usernames[jid] or None
+    else:
+        username = lid_alias.username
+        if username is None and pn:
+            username = aliases.for_phone(pn).username
+        if username is None and jid.endswith("@c.us"):
+            username = phone_alias.username
+
     try:
         contact = waha.contact(jid)
     except WahaError:
@@ -212,7 +248,12 @@ def resolve_identity(
             if contact:
                 merged.update({key: value for key, value in contact.items() if value})
             contact = merged
-    identity = _identity_from_contact(contact, pn)
+    identity = _identity_from_contact(
+        contact,
+        pn,
+        username,
+        allow_contact_username=not live_present,
+    )
     cache[jid] = identity
     return identity
 
@@ -222,13 +263,18 @@ def resolve_displays(
     sender_ids: list[str],
     me_id: str | None,
     cache: dict[str, Identity],
+    group_phones: dict[str, str],
     ignored_phone_numbers: tuple[str, ...],
+    aliases: ContactAliases | None = None,
+    live_usernames: dict[str, str] | None = None,
 ) -> tuple[list[str], int]:
     ignored = set(ignored_phone_numbers)
     displays: dict[str, None] = {}
     unresolved = 0
     for sender_id in dict.fromkeys(sender_ids):
-        identity = resolve_identity(waha, sender_id, me_id, cache)
+        identity = resolve_identity(
+            waha, sender_id, me_id, cache, group_phones, aliases, live_usernames
+        )
         if identity is None:
             unresolved += 1
             continue
@@ -253,9 +299,16 @@ def collect_engagement(
     me_id: str | None,
     *,
     strict: bool = True,
+    aliases: ContactAliases | None = None,
 ) -> CollectionResult:
     chat_id = config.selected_chat.id
     warnings: list[str] = []
+    try:
+        group_phones = waha.group_phone_map(chat_id)
+    except WahaError:
+        group_phones = {}
+    aliases = aliases if aliases is not None else load_contact_aliases()
+    live_usernames = store.usernames() if hasattr(store, "usernames") else {}
 
     before = waha.messages_before(chat_id, window.start_ms)
     if not before:
@@ -272,6 +325,8 @@ def collect_engagement(
     markers = discover_markers(messages, window.start_ms, window.end_ms)
     items: list[ActivityItem] = []
     identity_cache: dict[str, Identity] = {}
+    unresolved_total = 0
+    revoked_replacement = False
 
     for marker in markers:
         following = marker.following
@@ -335,7 +390,10 @@ def collect_engagement(
             captured,
             me_id,
             identity_cache,
+            group_phones,
             config.ignored_phone_numbers,
+            aliases,
+            live_usernames,
         )
         items.append(
             ActivityItem(
@@ -354,5 +412,14 @@ def collect_engagement(
             warnings.append(
                 f"{item_date}: the weekly post was revoked; the next same-day post was used."
             )
+        unresolved_total += unresolved
+        revoked_replacement = revoked_replacement or marker.recovered_after_revoked
 
-    return CollectionResult(items=tuple(items), warnings=tuple(warnings))
+    notices: list[str] = []
+    if unresolved_total:
+        noun = "participant" if unresolved_total == 1 else "participants"
+        notices.append(f"{unresolved_total} {noun} could not be identified and are omitted.")
+    if revoked_replacement:
+        notices.append("A weekly post was replaced after deletion.")
+
+    return CollectionResult(items=tuple(items), warnings=tuple(warnings), notices=tuple(notices))

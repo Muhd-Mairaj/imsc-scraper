@@ -110,12 +110,22 @@ a short verification window, but only one should send the scheduled report.
    ```sh
    ./deploy/install.sh
    ```
-5. After the first successful WAHA report, remove the old pieces:
+5. Export the contact usernames before removing the old profile. WAHA's GOWS
+   engine does not expose usernames, so this file preserves the `@username`
+   values the old reports used:
+   ```sh
+   pip install cramjam
+   python scripts/import_legacy_usernames.py
+   ```
+   This writes `data/contact-usernames.json`. If the profile is already gone,
+   reports fall back to phone numbers and the file can be omitted.
+6. After the first successful WAHA report, remove the old pieces:
    ```sh
    docker rm -f imsc 2>/dev/null || true
    rm -rf data/auth .wwebjs_cache
    ```
-   Keep `data/config.json`, `data/weekly-state.json`, and `data/logs/`.
+   Keep `data/config.json`, `data/weekly-state.json`, `data/contact-usernames.json`,
+   and `data/logs/`.
 
 The old `data/config.json` group id and recipient are reused unchanged. The
 old `data/weekly-state.json` prevents the first WAHA run from resending a week
@@ -127,7 +137,8 @@ that was already recorded.
 |---|---|
 | `data/config.json` | Selected group, ignored numbers, weekly recipient. |
 | `data/weekly-state.json` | Last sent weekly/month-end windows and last alert. |
-| `data/waha-events.sqlite3` | Captured poll votes and reactions. |
+| `data/contact-usernames.json` | Exported LID/phone to WhatsApp username aliases. |
+| `data/waha-events.sqlite3` | Captured poll votes, reactions, and live username changes. |
 | `data/logs/` | Daily logs, 30 retained. |
 | `data/waha/` | WAHA session/auth store. Back this up if you want to avoid re-pairing. |
 

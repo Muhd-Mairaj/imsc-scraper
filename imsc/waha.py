@@ -310,6 +310,33 @@ class WahaClient:
             groups[group_id] = WahaGroup(id=group_id, name=str(name))
         return sorted(groups.values(), key=lambda group: (group.name.casefold(), group.id))
 
+    def group_phone_map(self, group_id: str) -> dict[str, str]:
+        """Map group-member LIDs to phone JIDs from the group participant list."""
+        payload = self._request(
+            "GET",
+            f"/api/{quote(self.session)}/groups/{quote(group_id, safe='')}/participants",
+            not_found_ok=True,
+        )
+        if isinstance(payload, dict):
+            participants = payload.get("participants")
+        else:
+            participants = payload
+        if not isinstance(participants, list):
+            return {}
+        mapping: dict[str, str] = {}
+        for participant in participants:
+            if not isinstance(participant, dict):
+                continue
+            lid = participant.get("LID") or participant.get("id") or participant.get("lid")
+            pn = (
+                participant.get("PhoneNumber")
+                or participant.get("pn")
+                or participant.get("phoneNumber")
+            )
+            if isinstance(lid, str) and isinstance(pn, str) and lid and pn:
+                mapping[lid] = pn.replace("@s.whatsapp.net", "@c.us")
+        return mapping
+
     def messages(self, chat_id: str, start_ms: int, end_ms: int) -> list[WahaMessage]:
         messages: list[WahaMessage] = []
         offset = 0

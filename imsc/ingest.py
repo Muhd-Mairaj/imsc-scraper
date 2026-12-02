@@ -43,6 +43,27 @@ def _reactor_id(payload: dict[str, Any], me_id: str | None) -> str | None:
     return None
 
 
+def _username_change(payload: dict[str, Any]) -> tuple[str, str, object] | None:
+    data = payload.get("_data")
+    containers: list[Any] = [payload, data]
+    if isinstance(data, dict):
+        containers.extend(data.get(key) for key in ("SourceWebMsg", "Message", "message"))
+    for container in containers:
+        if not isinstance(container, dict):
+            continue
+        if container.get("messageStubType") != "CHANGE_USERNAME":
+            continue
+        parameters = container.get("messageStubParameters")
+        if not isinstance(parameters, list) or len(parameters) < 3:
+            continue
+        username, lid = parameters[1], parameters[2]
+        if not isinstance(username, str) or not isinstance(lid, str):
+            continue
+        timestamp = payload.get("timestamp") or container.get("messageTimestamp")
+        return lid, username, timestamp
+    return None
+
+
 def _poll_update(payload: dict[str, Any]) -> dict[str, Any] | None:
     data = payload.get("_data")
     containers: list[Any] = [data]
@@ -125,6 +146,9 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
                         payload.get("timestamp"),
                     )
         elif event in ("message", "message.any"):
+            change = _username_change(payload)
+            if change is not None:
+                store.upsert_username(*change)
             update = _poll_update(payload)
             if update is not None:
                 poll_id = _poll_id(update)

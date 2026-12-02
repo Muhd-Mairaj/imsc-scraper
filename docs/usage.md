@@ -56,6 +56,10 @@ _~ Mairaj's Bot_
 - A participant with a WhatsApp username appears as `@username`; otherwise the
   resolved phone number is `+digits`. If neither is available, the name is used;
   if nothing resolves, a warning names the day.
+- Usernames are read from `data/contact-usernames.json`, exported from the
+  legacy Chromium profile before it is deleted. WhatsApp username changes seen
+  while the ingester is running update the same identity in the event store and
+  override the exported value.
 - `ignoredPhoneNumbers` in `data/config.json` removes admins from the tally by
   resolved phone number.
 
@@ -126,6 +130,8 @@ into `data/waha-events.sqlite3`:
   `pollUpdateMessage` message events or from `poll.vote.failed`; the voter
   identity is available even when the selection cannot be decrypted.
 - `reactions(message_id, reactor_id, emoji, timestamp_ms)`
+- `usernames(lid, username, timestamp_ms)` — live `CHANGE_USERNAME` messages;
+  an empty username records a removal and hides the exported alias.
 
 A voter changing or clearing a vote replaces/removes the row. Duplicate webhook
 deliveries are idempotent. `GET /health` reports the row counts.

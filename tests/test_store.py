@@ -49,7 +49,17 @@ def test_counts_report_all_tables(tmp_path: Path):
         "poll_votes": 1,
         "raw_poll_votes": 1,
         "reactions": 1,
+        "usernames": 0,
     }
+
+
+def test_usernames_are_upserted_and_removed(tmp_path: Path):
+    events = store(tmp_path)
+    events.upsert_username("alice@lid", "@alice", 1)
+    assert events.usernames() == {"alice@lid": "alice"}
+
+    events.upsert_username("alice@lid", "", 2)
+    assert events.usernames() == {"alice@lid": ""}
 
 
 def test_raw_poll_votes_are_upserted(tmp_path: Path):

@@ -26,6 +26,7 @@ from .weekly import render_diagnostics, render_failure_alert, render_weekly_repo
 class Engagement:
     items: tuple[ActivityItem, ...]
     warnings: tuple[str, ...]
+    notices: tuple[str, ...] = ()
 
 
 @dataclass
@@ -108,6 +109,8 @@ def _run_report(dependencies: ReportDependencies, plan: ReportPlan) -> WeeklyOut
             list(collected.items), list(collected.warnings)
         )
         body = render_monthly_activity_summary(list(collected.items), [])
+        if collected.notices:
+            body = f"{body.rstrip()}\n\n_Note: {' '.join(collected.notices)}_\n"
         empty_week = len(collected.items) == 0
         dependencies.log(
             f"Collected {len(collected.items)} activity item(s); the period is "

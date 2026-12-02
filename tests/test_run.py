@@ -291,3 +291,17 @@ def test_force_re_sends_an_already_recorded_month_end():
     outcome = run_month_end_report(dependencies)
     assert outcome.status == "sent"
     assert len(sent) == 1
+
+
+def test_recipient_gets_a_clean_note_for_omitted_participants():
+    dependencies, sent, _, _ = harness(
+        collect=lambda _: Engagement(
+            (item(),),
+            ("internal diagnostic",),
+            ("2 participants could not be identified and are omitted.",),
+        )
+    )
+    run_weekly_report(dependencies)
+    assert "_Note: 2 participants could not be identified and are omitted._" in sent[0][1]
+    assert "internal diagnostic" not in sent[0][1]
+    assert "Report diagnostics" in sent[1][1]

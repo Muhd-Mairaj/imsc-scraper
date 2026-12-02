@@ -4,6 +4,7 @@ import pytest
 
 from imsc.collect import CollectionError, collect_engagement, discover_markers
 from imsc.config import AppConfig, SelectedChat
+from imsc.contacts import ContactAlias, ContactAliases
 from imsc.schedule import WeeklyWindow
 from imsc.store import EventStore
 from imsc.waha import WahaMessage
@@ -16,17 +17,21 @@ WINDOW = WeeklyWindow(START_MS, END_MS)
 
 
 class FakeWaha:
-    def __init__(self, messages, before=None, contacts=None, lids=None):
+    def __init__(self, messages, before=None, contacts=None, lids=None, group_phones=None):
         self._messages = messages
         self._before = before or []
         self._contacts = contacts or {}
         self._lids = lids or {}
+        self._group_phones = group_phones or {}
 
     def messages(self, _chat_id, _start_ms, _end_ms):
         return self._messages
 
     def messages_before(self, _chat_id, _before_ms):
         return self._before
+
+    def group_phone_map(self, _group_id):
+        return self._group_phones
 
     def phone_for_lid(self, lid):
         return self._lids.get(lid)
@@ -373,3 +378,100 @@ def test_an_explicit_empty_poll_source_is_a_known_zero(tmp_path: Path):
 
     assert result.items[0].participant_displays == ()
     assert result.warnings == ()
+
+
+def test_group_participant_map_resolves_an_unmapped_lid(tmp_path: Path):
+    poll_message = WahaMessage(
+        {
+            "id": "poll1",
+            "timestamp": START_S + 7200,
+            "from": "g@g.us",
+            "fromMe": False,
+            "_data": {
+                "Message": {"pollCreationMessageV2": {"name": "Checkin"}},
+                "SourceWebMsg": {
+                    "pollUpdates": [
+                        {
+                            "pollUpdateMessageKey": {
+                                "participant": "carol@lid",
+                                "fromMe": False,
+                            }
+                        }
+                    ]
+                },
+            },
+        }
+    )
+    waha = FakeWaha(
+        [marker(START_S + 3600), poll_message],
+        before=oldest_before_window(),
+        group_phones={"carol@lid": "60199@c.us"},
+    )
+
+    result = collect_engagement(waha, config(), store(tmp_path), WINDOW, "me@lid")
+
+    assert result.items[0].participant_displays == ("+60199",)
+    assert result.notices == ()
+
+
+def test_a_legacy_alias_prefers_the_username_over_the_phone(tmp_path: Path):
+    events = store(tmp_path)
+    events.upsert_poll_vote("poll1", "alice@lid", ["Yes"], START_S)
+    waha = FakeWaha(
+        [marker(START_S + 3600), poll(START_S + 7200)],
+        before=oldest_before_window(),
+        group_phones={"alice@lid": "60123@c.us"},
+    )
+    aliases = ContactAliases(by_lid={"alice@lid": ContactAlias(username="alicehandle")})
+
+    result = collect_engagement(waha, config(), events, WINDOW, "me@lid", aliases=aliases)
+
+    assert result.items[0].participant_displays == ("@alicehandle",)
+    assert result.notices == ()
+
+
+def test_a_phone_alias_is_used_when_the_lid_is_unknown(tmp_path: Path):
+    events = store(tmp_path)
+    events.upsert_poll_vote("poll1", "alice@lid", ["Yes"], START_S)
+    waha = FakeWaha(
+        [marker(START_S + 3600), poll(START_S + 7200)],
+        before=oldest_before_window(),
+        group_phones={"alice@lid": "60123@c.us"},
+    )
+    aliases = ContactAliases(by_phone={"60123@c.us": ContactAlias(username="phonehandle")})
+
+    result = collect_engagement(waha, config(), events, WINDOW, "me@lid", aliases=aliases)
+
+    assert result.items[0].participant_displays == ("@phonehandle",)
+
+
+def test_a_live_username_change_overrides_the_exported_alias(tmp_path: Path):
+    events = store(tmp_path)
+    events.upsert_poll_vote("poll1", "alice@lid", ["Yes"], START_S)
+    events.upsert_username("alice@lid", "livehandle", START_S)
+    waha = FakeWaha(
+        [marker(START_S + 3600), poll(START_S + 7200)],
+        before=oldest_before_window(),
+        group_phones={"alice@lid": "60123@c.us"},
+    )
+    aliases = ContactAliases(by_lid={"alice@lid": ContactAlias(username="oldhandle")})
+
+    result = collect_engagement(waha, config(), events, WINDOW, "me@lid", aliases=aliases)
+
+    assert result.items[0].participant_displays == ("@livehandle",)
+
+
+def test_a_live_username_removal_falls_back_to_the_phone(tmp_path: Path):
+    events = store(tmp_path)
+    events.upsert_poll_vote("poll1", "alice@lid", ["Yes"], START_S)
+    events.upsert_username("alice@lid", "", START_S)
+    waha = FakeWaha(
+        [marker(START_S + 3600), poll(START_S + 7200)],
+        before=oldest_before_window(),
+        group_phones={"alice@lid": "60123@c.us"},
+    )
+    aliases = ContactAliases(by_lid={"alice@lid": ContactAlias(username="oldhandle")})
+
+    result = collect_engagement(waha, config(), events, WINDOW, "me@lid", aliases=aliases)
+
+    assert result.items[0].participant_displays == ("+60123",)

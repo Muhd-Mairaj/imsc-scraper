@@ -164,3 +164,16 @@ def test_messages_before_uses_an_inclusive_upper_bound_and_descending_order():
     assert query["limit"] == "1"
     assert query["sortOrder"] == "desc"
     assert query["filter.timestamp.lte"] == "1699999999"
+
+
+def test_group_phone_map_reads_participant_phone_numbers():
+    def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=[
+                {"LID": "a@lid", "PhoneNumber": "60123@s.whatsapp.net"},
+                {"LID": "b@lid", "PhoneNumber": ""},
+            ],
+        )
+
+    assert client(handler).group_phone_map("g@g.us") == {"a@lid": "60123@c.us"}

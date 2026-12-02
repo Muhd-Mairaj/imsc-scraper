@@ -129,4 +129,34 @@ def test_malformed_events_are_acknowledged_and_ignored(tmp_path: Path):
         "poll_votes": 0,
         "raw_poll_votes": 0,
         "reactions": 0,
+        "usernames": 0,
     }
+
+
+def test_username_change_events_are_recorded_and_removed(tmp_path: Path):
+    client, events = setup(tmp_path)
+    payload = {
+        "event": "message",
+        "me": {"id": "me@lid"},
+        "payload": {
+            "id": "stub1",
+            "timestamp": 1,
+            "_data": {
+                "SourceWebMsg": {
+                    "messageStubType": "CHANGE_USERNAME",
+                    "messageStubParameters": ["", "alice", "123456@lid", ""],
+                }
+            },
+        },
+    }
+    client.post("/webhook", json=payload)
+    assert events.usernames() == {"123456@lid": "alice"}
+
+    payload["payload"]["_data"]["SourceWebMsg"]["messageStubParameters"] = [
+        "alice",
+        "",
+        "123456@lid",
+        "",
+    ]
+    client.post("/webhook", json=payload)
+    assert events.usernames() == {"123456@lid": ""}

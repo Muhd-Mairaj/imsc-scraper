@@ -93,6 +93,16 @@ class EventStore:
                 )
                 """
             )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS usernames (
+                    lid TEXT NOT NULL PRIMARY KEY,
+                    username TEXT NOT NULL,
+                    timestamp_ms INTEGER,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
             connection.commit()
 
     def upsert_poll_vote(
@@ -221,6 +231,34 @@ class EventStore:
             for row in rows
         ]
 
+    def upsert_username(self, lid: str, username: str, timestamp: object) -> None:
+        if not lid.endswith("@lid"):
+            return
+        with self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO usernames
+                    (lid, username, timestamp_ms, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(lid) DO UPDATE SET
+                    username = excluded.username,
+                    timestamp_ms = excluded.timestamp_ms,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    lid,
+                    username.strip().lstrip("@"),
+                    _timestamp_ms(timestamp),
+                    datetime.now(UTC).isoformat(timespec="milliseconds"),
+                ),
+            )
+            connection.commit()
+
+    def usernames(self) -> dict[str, str]:
+        with self._connect() as connection:
+            rows = connection.execute("SELECT lid, username FROM usernames").fetchall()
+        return {row["lid"]: row["username"] for row in rows}
+
     def reaction_senders(self, message_id: str) -> list[ReactionSender]:
         with self._connect() as connection:
             rows = connection.execute(
@@ -242,8 +280,10 @@ class EventStore:
             poll_votes = connection.execute("SELECT COUNT(*) FROM poll_votes").fetchone()[0]
             reactions = connection.execute("SELECT COUNT(*) FROM reactions").fetchone()[0]
             raw = connection.execute("SELECT COUNT(*) FROM poll_votes_raw").fetchone()[0]
+            usernames = connection.execute("SELECT COUNT(*) FROM usernames").fetchone()[0]
         return {
             "poll_votes": int(poll_votes),
             "raw_poll_votes": int(raw),
             "reactions": int(reactions),
+            "usernames": int(usernames),
         }
