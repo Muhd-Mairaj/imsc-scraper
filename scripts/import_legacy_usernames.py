@@ -9,8 +9,9 @@ usernames and fall back to phone numbers. Run this before deleting
     pip install cramjam
     python scripts/import_legacy_usernames.py
 
-The default profile is the old ``imsc-scraper`` LocalAuth directory. The output
-is read by ``imsc.contacts.load_contact_aliases``.
+The default profile is the old ``imsc-scraper`` LocalAuth directory. If the
+GOWS database exists, username changes newer than the profile are overlaid.
+The output is read by ``imsc.contacts.load_contact_aliases``.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sqlite3
 import struct
 import sys
 from pathlib import Path
@@ -169,14 +171,72 @@ def export(profile: Path) -> dict[str, dict[str, dict[str, str]]]:
     return {"by_lid": by_lid, "by_phone": by_phone}
 
 
+def apply_waha_changes(payload: dict, database: Path, newer_than: float) -> int:
+    """Overlay username changes made after the Chromium profile was written."""
+    connection = sqlite3.connect(database)
+    latest: dict[str, tuple[str, int]] = {}
+    for (raw,) in connection.execute(
+        "SELECT data FROM gows_messages WHERE cast(data AS text) LIKE '%CHANGE_USERNAME%'"
+    ):
+        try:
+            message = json.loads(raw)
+        except (TypeError, json.JSONDecodeError):
+            continue
+        source = message.get("SourceWebMsg") or {}
+        if source.get("messageStubType") != "CHANGE_USERNAME":
+            continue
+        parameters = source.get("messageStubParameters") or []
+        if len(parameters) < 3:
+            continue
+        username, lid = parameters[1], parameters[2]
+        timestamp = int(source.get("messageTimestamp") or 0)
+        if not isinstance(username, str) or not isinstance(lid, str):
+            continue
+        if lid.endswith("@lid") and (lid not in latest or timestamp >= latest[lid][1]):
+            latest[lid] = (username.strip().lstrip("@"), timestamp)
+
+    changed = 0
+    for lid, (username, timestamp) in latest.items():
+        if timestamp <= newer_than:
+            continue
+        old = payload["by_lid"].get(lid) or {}
+        phone = old.get("phone")
+        if username:
+            entry = {"username": username}
+            if phone:
+                entry["phone"] = phone
+            payload["by_lid"][lid] = entry
+            if phone:
+                payload["by_phone"][phone] = entry
+        else:
+            payload["by_lid"].pop(lid, None)
+            if phone and payload["by_phone"].get(phone, {}).get("username") == old.get("username"):
+                payload["by_phone"].pop(phone, None)
+        changed += 1
+    return changed
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", type=Path, default=DEFAULT_PROFILE)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument(
+        "--waha-db",
+        type=Path,
+        default=Path("data/waha/gows/default/gows.db"),
+        help="GOWS database used to overlay username changes newer than the profile",
+    )
     arguments = parser.parse_args()
     if not arguments.profile.is_dir():
         raise SystemExit(f"profile not found: {arguments.profile}")
+    tables = list(arguments.profile.glob("*.ldb"))
+    if not tables:
+        raise SystemExit(f"no LevelDB tables in {arguments.profile}")
     payload = export(arguments.profile)
+    profile_written = max(table.stat().st_mtime for table in tables)
+    if arguments.waha_db.is_file():
+        changed = apply_waha_changes(payload, arguments.waha_db, profile_written)
+        print(f"overlaid {changed} newer GOWS username change(s)")
     arguments.output.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     arguments.output.write_text(
         json.dumps(payload, indent=1, sort_keys=True) + "\n", encoding="utf-8"
